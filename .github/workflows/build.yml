@@ -6,6 +6,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -14,14 +15,128 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: android-actions/setup-android@v3
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Create Android project
+        run: |
+          mkdir -p project/app/src/main/java/com/example/gyrocontroller
+          cd project
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GyroController"
+          include(":app")
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3'
+          }
+          android {
+              namespace 'com.example.gyrocontroller'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.example.gyrocontroller'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName "1.0"
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Gyro Controller"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/example/gyrocontroller/MainActivity.java <<'EOF'
+          package com.example.gyrocontroller;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.hardware.*;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity implements SensorEventListener {
+              SensorManager manager;
+              Sensor sensor;
+              TextView text;
+
+              @Override
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  text = new TextView(this);
+                  text.setTextSize(24);
+                  setContentView(text);
+                  manager = (SensorManager) getSystemService(SENSOR_SERVICE);
+                  sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                  text.setText("Menunggu sensor...");
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (sensor != null)
+                      manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+                  else text.setText("Sensor tidak tersedia");
+              }
+
+              @Override
+              protected void onPause() {
+                  manager.unregisterListener(this);
+                  super.onPause();
+              }
+
+              @Override
+              public void onSensorChanged(SensorEvent e) {
+                  text.setText("X: " + e.values[0] +
+                      "\nY: " + e.values[1] +
+                      "\nZ: " + e.values[2]);
+              }
+
+              @Override
+              public void onAccuracyChanged(Sensor s, int accuracy) {}
+          }
+          EOF
+
+      - name: Cek struktur
+        run: |
+          find project -type f
+          gradle -p project projects
+
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle -p project :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: GyroController-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: project/app/build/outputs/apk/debug/*.apk
